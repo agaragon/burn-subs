@@ -66,7 +66,7 @@ chmod +x "$SCRIPT_DIR/burn-subs"
 cat > "$SCRIPT_DIR/burn-subs-wrapper" << 'EOF'
 #!/bin/bash
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec "$SCRIPT_DIR/.venv/bin/python" "$SCRIPT_DIR/burn-subs" "$@"
+exec "$SCRIPT_DIR/.venv/bin/python" "$SCRIPT_DIR/burn-subs.py" "$@"
 EOF
 
 chmod +x "$SCRIPT_DIR/burn-subs-wrapper"
