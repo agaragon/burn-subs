@@ -46,10 +46,14 @@ source "$VENV_DIR/bin/activate"
 echo "Upgrading pip..."
 pip install --upgrade pip --quiet
 
-# Install PyTorch with CUDA support
+# Install PyTorch (CUDA 12.1 wheels only up to Python 3.12; use default index for 3.13)
 echo
 echo "Installing PyTorch (with CUDA support if available)..."
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121 --quiet
+if [ "$PYTHON_VERSION" = "3.13" ]; then
+  pip install torch torchvision torchaudio --quiet
+else
+  pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121 --quiet
+fi
 
 # Install openai-whisper
 echo "Installing Whisper..."
