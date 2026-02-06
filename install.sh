@@ -1,14 +1,18 @@
 #!/bin/bash
 #
-# install.sh - Install burn-subs and its dependencies
+# install.sh - Install burn-subs and its dependencies to a PATH location
 #
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VENV_DIR="$SCRIPT_DIR/.venv"
+PREFIX="${PREFIX:-$HOME/.local}"
+INSTALL_DIR="$PREFIX/share/burn-subs"
+BIN_DIR="$PREFIX/bin"
+VENV_DIR="$INSTALL_DIR/.venv"
 
 echo "=== burn-subs installer ==="
+echo "Install prefix: $PREFIX"
 echo
 
 # Check for Python 3
@@ -34,20 +38,29 @@ fi
 FFMPEG_VERSION=$(ffmpeg -version | head -n1 | awk '{print $3}')
 echo "Found ffmpeg $FFMPEG_VERSION"
 
-# Create virtual environment
+# Resolve Python script (source may be burn-subs or burn-subs.py)
+PY_SRC="$SCRIPT_DIR/burn-subs.py"
+[ -f "$PY_SRC" ] || PY_SRC="$SCRIPT_DIR/burn-subs"
+if ! [ -f "$PY_SRC" ]; then
+    echo "Error: burn-subs Python script not found in $SCRIPT_DIR"
+    exit 1
+fi
+
+# Create install directories
 echo
+echo "Installing to $INSTALL_DIR..."
+mkdir -p "$INSTALL_DIR" "$BIN_DIR"
+cp "$PY_SRC" "$INSTALL_DIR/burn-subs.py"
+
+# Create virtual environment
 echo "Creating Python virtual environment..."
 python3 -m venv "$VENV_DIR"
-
-# Activate venv
 source "$VENV_DIR/bin/activate"
 
-# Upgrade pip
+# Upgrade pip and install dependencies
 echo "Upgrading pip..."
 pip install --upgrade pip --quiet
 
-# Install PyTorch (CUDA 12.1 wheels only up to Python 3.12; use default index for 3.13)
-echo
 echo "Installing PyTorch (with CUDA support if available)..."
 if [ "$PYTHON_VERSION" = "3.13" ]; then
   pip install torch torchvision torchaudio --quiet
@@ -55,34 +68,27 @@ else
   pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121 --quiet
 fi
 
-# Install openai-whisper
 echo "Installing Whisper..."
 pip install openai-whisper --quiet
 
-# Make burn-subs executable and add shebang for venv python
-chmod +x "$SCRIPT_DIR/burn-subs"
-
-# Create wrapper script that uses the venv
-cat > "$SCRIPT_DIR/burn-subs-wrapper" << 'EOF'
+# Install launcher in bin
+cat > "$BIN_DIR/burn-subs" << EOF
 #!/bin/bash
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec "$SCRIPT_DIR/.venv/bin/python" "$SCRIPT_DIR/burn-subs.py" "$@"
+exec "$VENV_DIR/bin/python" "$INSTALL_DIR/burn-subs.py" "\$@"
 EOF
-
-chmod +x "$SCRIPT_DIR/burn-subs-wrapper"
-
-# Replace burn-subs with wrapper functionality
-mv "$SCRIPT_DIR/burn-subs" "$SCRIPT_DIR/burn-subs.py"
-mv "$SCRIPT_DIR/burn-subs-wrapper" "$SCRIPT_DIR/burn-subs"
+chmod +x "$BIN_DIR/burn-subs"
 
 echo
 echo "=== Installation complete ==="
 echo
-echo "Usage:"
-echo "  $SCRIPT_DIR/burn-subs input_video.mp4"
+echo "  burn-subs installed to: $BIN_DIR/burn-subs"
 echo
-echo "Or add to PATH:"
-echo "  export PATH=\"$SCRIPT_DIR:\$PATH\""
+if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
+    echo "Add to PATH (e.g. in ~/.bashrc or ~/.profile):"
+    echo "  export PATH=\"\$PATH:$BIN_DIR\""
+    echo
+fi
+echo "Usage:"
 echo "  burn-subs input_video.mp4"
 echo
 echo "Note: The Whisper model (~3GB) will be downloaded on first run."

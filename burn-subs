@@ -90,7 +90,12 @@ def transcribe_audio(video_path: Path, device: str) -> str:
         str(video_path),
         language="en",
         task="transcribe",
-        verbose=False
+        verbose=False,
+        # Add these:
+        condition_on_previous_text=False,  # Reduces hallucinations
+        compression_ratio_threshold=2.4,    # Filter suspicious segments
+        logprob_threshold=-1.0,             # Filter low-confidence segments
+        no_speech_threshold=0.6,            # Adjust speech detection sensitivity
     )
 
     if not result.get("segments"):
