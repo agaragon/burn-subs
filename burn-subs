@@ -62,6 +62,39 @@ def validate_input(video_path: str) -> Path:
     return path
 
 
+def validate_directory(dir_path: str) -> tuple[Path, list[Path]]:
+    """Validate directory and return (path, list of .mp4 files)."""
+    path = Path(dir_path)
+    if not path.exists():
+        print(f"Error: Directory not found: {dir_path}", file=sys.stderr)
+        sys.exit(1)
+    if not path.is_dir():
+        print(f"Error: Not a directory: {dir_path}", file=sys.stderr)
+        sys.exit(1)
+    mp4s = sorted(path.glob("*.mp4")) + sorted(path.glob("*.MP4"))
+    mp4s = list(dict.fromkeys(p.resolve() for p in mp4s))
+    valid = []
+    for p in mp4s:
+        if not p.is_file():
+            continue
+        try:
+            result = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                 "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(p)],
+                capture_output=True, text=True, check=True
+            )
+            if "video" not in result.stdout:
+                raise ValueError("No video stream")
+        except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
+            print(f"Warning: Skipping invalid video: {p}", file=sys.stderr)
+            continue
+        valid.append(p)
+    if not valid:
+        print("Error: No valid MP4 videos found in directory.", file=sys.stderr)
+        sys.exit(1)
+    return path, valid
+
+
 def get_device():
     """Detect and return the appropriate device for Whisper."""
     import torch
@@ -76,15 +109,17 @@ def get_device():
         return "cpu"
 
 
-def transcribe_audio(video_path: Path, device: str) -> str:
-    """Transcribe audio from video using Whisper."""
+def load_whisper_model(device: str):
+    """Load Whisper model (downloads on first run)."""
     import whisper
-
     print("Loading Whisper model (this may download on first run)...")
+    return whisper.load_model("large-v3", device=device)
 
-    # Use large-v3 for best accuracy
-    model = whisper.load_model("large-v3", device=device)
 
+def transcribe_audio(video_path: Path, device: str, model=None):
+    """Transcribe audio from video using Whisper."""
+    if model is None:
+        model = load_whisper_model(device)
     print("Transcribing audio...")
     result = model.transcribe(
         str(video_path),
@@ -171,6 +206,19 @@ def burn_subtitles(video_path: Path, srt_path: Path, output_path: Path):
         sys.exit(1)
 
 
+def process_one_video(video_path: Path, output_path: Path, device: str, model=None):
+    """Transcribe one video and burn subtitles to output_path."""
+    transcription = transcribe_audio(video_path, device, model=model)
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".srt", delete=False) as f:
+        srt_path = Path(f.name)
+    try:
+        generate_srt(transcription, srt_path)
+        burn_subtitles(video_path, srt_path, output_path)
+    finally:
+        if srt_path.exists():
+            srt_path.unlink()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Burn English transcripts into MP4 videos using Whisper.",
@@ -178,56 +226,48 @@ def main():
         epilog="""
 Examples:
   burn-subs video.mp4              Transcribe and burn subtitles
-  burn-subs path/to/video.mp4      Process video from another directory
+  burn-subs path/to/videos/        Process all MP4s; output to path/to/videos_transcribed/
 
 Output:
-  Creates {original_filename}_subtitled.mp4 in the same directory as input.
+  File: creates {filename}_subtitled.mp4 next to input.
+  Directory: creates {dirname}_transcribed/ (sibling) with each video as {stem}_subtitled.mp4.
 """
     )
     parser.add_argument(
-        "video",
-        help="Input MP4 video file"
+        "input",
+        help="Input MP4 file or directory containing MP4 files"
     )
 
     args = parser.parse_args()
-
-    # Check dependencies
     check_dependencies()
+    input_path = Path(args.input).expanduser().resolve()
 
-    # Validate input
-    video_path = validate_input(args.video)
-
-    # Prepare output path
-    output_path = video_path.parent / f"{video_path.stem}_subtitled.mp4"
-
-    print(f"Input:  {video_path}")
-    print(f"Output: {output_path}")
-    print()
-
-    # Detect device
-    device = get_device()
-    print()
-
-    # Transcribe
-    transcription = transcribe_audio(video_path, device)
-
-    # Generate SRT in temp file
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".srt", delete=False) as f:
-        srt_path = Path(f.name)
-
-    try:
-        generate_srt(transcription, srt_path)
-
-        # Burn subtitles
-        burn_subtitles(video_path, srt_path, output_path)
-
+    if input_path.is_dir():
+        in_dir, mp4s = validate_directory(args.input)
+        out_dir = in_dir.parent / f"{in_dir.name}_transcribed"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        print(f"Input dir:  {in_dir}")
+        print(f"Output dir: {out_dir} ({len(mp4s)} videos)")
         print()
+        device = get_device()
+        print()
+        model = load_whisper_model(device)
+        for i, video_path in enumerate(mp4s, 1):
+            print(f"[{i}/{len(mp4s)}] {video_path.name}")
+            output_path = out_dir / f"{video_path.stem}_subtitled.mp4"
+            process_one_video(video_path, output_path, device, model=model)
+            print()
+        print(f"Done! Output saved to: {out_dir}")
+    else:
+        video_path = validate_input(args.input)
+        output_path = video_path.parent / f"{video_path.stem}_subtitled.mp4"
+        print(f"Input:  {video_path}")
+        print(f"Output: {output_path}")
+        print()
+        device = get_device()
+        print()
+        process_one_video(video_path, output_path, device)
         print(f"Done! Output saved to: {output_path}")
-
-    finally:
-        # Cleanup temp file
-        if srt_path.exists():
-            srt_path.unlink()
 
 
 if __name__ == "__main__":

@@ -34,14 +34,23 @@ export PATH="$PATH:$HOME/.local/bin"
 
 ## Use
 
+**Single video:**
+
 ```bash
 burn-subs input_video.mp4
 ```
 
-- **Input:** Must be an MP4 file.
-- **Output:** `input_video_subtitled.mp4` in the same directory as the input.
+Output: `input_video_subtitled.mp4` in the same directory as the input.
 
-The script transcribes the audio with Whisper (English), generates SRT subtitles, then burns them into the video with ffmpeg. GPU is used automatically if available; otherwise it runs on CPU (slower).
+**Directory (batch):**
+
+```bash
+burn-subs /path/to/videos/
+```
+
+Finds all `.mp4` files in that directory, transcribes each, and writes results into a **sibling** directory named with `_transcribed` appended: `/path/to/videos_transcribed/`. Each file becomes `{stem}_subtitled.mp4` there. Invalid or non-video files are skipped with a warning.
+
+The script transcribes with Whisper (English), generates SRT subtitles, then burns them into the video with ffmpeg. GPU is used automatically if available; otherwise it runs on CPU (slower). In directory mode the Whisper model is loaded once and reused for all videos.
 
 ## License
 
