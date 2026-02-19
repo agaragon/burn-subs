@@ -206,16 +206,22 @@ def burn_subtitles(video_path: Path, srt_path: Path, output_path: Path):
         sys.exit(1)
 
 
-def process_one_video(video_path: Path, output_path: Path, device: str, model=None):
+def process_one_video(video_path: Path, output_path: Path, device: str, model=None, save_srt: bool = False):
     """Transcribe one video and burn subtitles to output_path."""
     transcription = transcribe_audio(video_path, device, model=model)
     with tempfile.NamedTemporaryFile(mode="w", suffix=".srt", delete=False) as f:
         srt_path = Path(f.name)
     try:
         generate_srt(transcription, srt_path)
+        
+        if save_srt:
+            srt_output_path = output_path.with_suffix(".srt")
+            srt_path.replace(srt_output_path)
+            srt_path = srt_output_path
+        
         burn_subtitles(video_path, srt_path, output_path)
     finally:
-        if srt_path.exists():
+        if srt_path.exists() and not save_srt:
             srt_path.unlink()
 
 
@@ -226,16 +232,24 @@ def main():
         epilog="""
 Examples:
   burn-subs video.mp4              Transcribe and burn subtitles
+  burn-subs video.mp4 -s           Also save SRT file
   burn-subs path/to/videos/        Process all MP4s; output to path/to/videos_transcribed/
+  burn-subs path/to/videos/ -s     Also save SRT files for all videos
 
 Output:
   File: creates {filename}_subtitled.mp4 next to input.
   Directory: creates {dirname}_transcribed/ (sibling) with each video as {stem}_subtitled.mp4.
+  With --save-srt: also creates {filename}_subtitled.srt alongside output.
 """
     )
     parser.add_argument(
         "input",
         help="Input MP4 file or directory containing MP4 files"
+    )
+    parser.add_argument(
+        "--save-srt", "-s",
+        action="store_true",
+        help="Save SRT subtitle file alongside the output video"
     )
 
     args = parser.parse_args()
@@ -255,7 +269,7 @@ Output:
         for i, video_path in enumerate(mp4s, 1):
             print(f"[{i}/{len(mp4s)}] {video_path.name}")
             output_path = out_dir / f"{video_path.stem}_subtitled.mp4"
-            process_one_video(video_path, output_path, device, model=model)
+            process_one_video(video_path, output_path, device, model=model, save_srt=args.save_srt)
             print()
         print(f"Done! Output saved to: {out_dir}")
     else:
@@ -266,7 +280,7 @@ Output:
         print()
         device = get_device()
         print()
-        process_one_video(video_path, output_path, device)
+        process_one_video(video_path, output_path, device, save_srt=args.save_srt)
         print(f"Done! Output saved to: {output_path}")
 
 
